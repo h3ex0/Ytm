@@ -419,16 +419,38 @@ const Drive = {
     if (!out.length && errors.length) { const err = new Error(errors[0]); err.details = errors; throw err; }
     return out.slice(0, 300);
   },
+  blobs: new Map(),   // fileId -> blob URL (small LRU)
+  async viaScript(fid) {
+    if (this.blobs.has(fid)) return this.blobs.get(fid);
+    const base = state.settings.drive.script;
+    const d = await fetchJson(`${base}${base.includes('?') ? '&' : '?'}id=${encodeURIComponent(fid)}`, 120000);
+    if (!d || !d.data) throw new Error((d && d.error) || 'script has no file endpoint — update Code.gs and redeploy');
+    const bin = atob(d.data);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const url = URL.createObjectURL(new Blob([bytes], { type: d.mime || 'audio/mpeg' }));
+    this.blobs.set(fid, url);
+    while (this.blobs.size > 3) { const k = this.blobs.keys().next().value; URL.revokeObjectURL(this.blobs.get(k)); this.blobs.delete(k); }
+    return url;
+  },
   async stream(id, attempt = 0) {
     const fid = id.slice(this.prefix.length);
     const key = state.settings.drive.key;
     const e = encodeURIComponent(fid);
-    const url = state.settings.drive.script
-      ? (attempt % 2 === 0 ? `https://drive.usercontent.google.com/download?id=${e}&export=download&confirm=t` : `https://drive.google.com/uc?export=download&id=${e}`)
-      : attempt % 2 === 0 && key
+    const t = this.names.get(fid) || sanitizeTrack({ id, title: 'Drive track' });
+    const ext = ((/\.(\w+)$/.exec(t.title) || [])[1] || '');
+    let url;
+    if (state.settings.drive.script) {
+      // 0: bytes through the Apps Script (most reliable). 1+: direct Drive links.
+      if (attempt === 0) {
+        try { url = await this.viaScript(fid); } catch (err) { console.warn('Drive via script failed:', err.message); attempt = 1; }
+      }
+      if (!url) url = (attempt % 2 === 1) ? `https://drive.usercontent.google.com/download?id=${e}&export=download&confirm=t` : `https://drive.google.com/uc?export=download&id=${e}`;
+    } else {
+      url = attempt % 2 === 0 && key
         ? `https://www.googleapis.com/drive/v3/files/${e}?alt=media&key=${encodeURIComponent(key)}`
         : `https://drive.google.com/uc?export=download&id=${e}`;
-    const t = this.names.get(fid) || sanitizeTrack({ id, title: 'Drive track' });
+    }
     return { url, mime: '', bitrate: 0, meta: t };
   },
 };
@@ -667,7 +689,7 @@ const Player = {
 
     a.addEventListener('play', () => { this.userPaused = false; this.sync(); });
     a.addEventListener('pause', () => { this.sync(); });
-    a.addEventListener('playing', () => { this.setBusy(false); this.sync(); });
+    a.addEventListener('playing', () => { clearTimeout(this.watchdog); this.setBusy(false); this.sync(); });
     a.addEventListener('waiting', () => this.setBusy(true));
     a.addEventListener('canplay', () => this.setBusy(false));
     a.addEventListener('loadedmetadata', () => { this.updateTime(); this.updateMediaMeta(); });
@@ -807,6 +829,8 @@ const Player = {
     }
 
     this.loadedId = track.id;
+    clearTimeout(this.watchdog);
+    if (autoplay) this.watchdog = setTimeout(() => { if (my === this.loadSeq && a.paused && !this.userPaused) this.recover(); }, 30000);
     a.src = info.url;
     a.loop = state.prefs.loop === 'one';
     if (resumeAt > 1) a.addEventListener('loadedmetadata', () => { try { a.currentTime = resumeAt; } catch {} }, { once: true });
@@ -836,8 +860,12 @@ const Player = {
     this.lastRefreshAt = at;
     this.refreshes++;
     toast('Refreshing stream…');
-    try { await this.load(track, { resumeAt: at, autoplay: resume, attempt: this.refreshes - 1 }); }
-    finally { this.recovering = false; }
+    try { await this.load(track, { resumeAt: at, autoplay: resume, attempt: Drive.is(track.id) ? this.refreshes : this.refreshes - 1 }); }
+    finally {
+      this.recovering = false;
+      // An error that arrived while we were reloading was ignored; handle it now (bounded by `refreshes`).
+      if (this.audio.error && this.audio.getAttribute('src')) setTimeout(() => this.recover(), 0);
+    }
   },
 
   /* ---- navigation ---- */
