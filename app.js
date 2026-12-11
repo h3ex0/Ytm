@@ -1196,6 +1196,9 @@ function boot() {
 
   Player.init();
   bindEvents();
+  // One-tap setup for a private instance without ever committing its URL: open  <app-url>#add=invidious,https://host/secret
+  const m = /^#add=(piped|invidious),(https?:\/\/.+)$/.exec(decodeURIComponent(location.hash));
+  if (m) { history.replaceState(null, '', location.pathname + location.search); Settings.add(m[1], m[2]); }
   trackPlayerHeight();
   UI.renderAll();
   UI.showView('search');
