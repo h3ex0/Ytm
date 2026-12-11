@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Obsidian Tunes</title>
+  <meta name="description" content="Lightweight audio-only streaming client. 100% client-side, no ads, no tracking.">
+  <meta name="theme-color" content="#0B0B0E">
+  <meta name="referrer" content="no-referrer">
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg">
+  <link rel="apple-touch-icon" href="./icons/icon-192.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+
+<!-- SVG icon sprite -->
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></symbol>
+  <symbol id="i-prev" viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></symbol>
+  <symbol id="i-shuffle" viewBox="0 0 24 24"><path d="M10.59 9.17L5.41 4 4 5.41l5.17 5.17 1.42-1.41zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.46 20 9.5V4h-5.5zm.33 9.41l-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04-3.13-3.13z"/></symbol>
+  <symbol id="i-repeat" viewBox="0 0 24 24"><path d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z"/></symbol>
+  <symbol id="i-repeat-one" viewBox="0 0 24 24"><path d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4zm-4-2V9h-1l-2 1v1h1.5v4H13z"/></symbol>
+  <symbol id="i-volume" viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0014 8v8a4.47 4.47 0 002.5-4zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/></symbol>
+  <symbol id="i-mute" viewBox="0 0 24 24"><path d="M16.5 12A4.5 4.5 0 0014 8v2.18l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51A8.8 8.8 0 0021 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06a8.99 8.99 0 003.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z"/></symbol>
+  <symbol id="i-queue" viewBox="0 0 24 24"><path d="M15 6H3v2h12V6zm0 4H3v2h12v-2zM3 16h8v-2H3v2zM17 6v8.18c-.31-.11-.65-.18-1-.18-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3V8h3V6h-5z"/></symbol>
+  <symbol id="i-queue-add" viewBox="0 0 24 24"><path d="M4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6zm16-4H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-1 9h-4v4h-2v-4H9V9h4V5h2v4h4v2z"/></symbol>
+  <symbol id="i-heart" viewBox="0 0 24 24"><path d="M16.5 3c-1.74 0-3.41.81-4.5 2.09C10.91 3.81 9.24 3 7.5 3 4.42 3 2 5.42 2 8.5c0 3.78 3.4 6.86 8.55 11.54L12 21.35l1.45-1.32C18.6 15.36 22 12.28 22 8.5 22 5.42 19.58 3 16.5 3zm-4.4 15.55l-.1.1-.1-.1C7.14 14.24 4 11.39 4 8.5 4 6.5 5.5 5 7.5 5c1.54 0 3.04.99 3.57 2.36h1.87C13.46 5.99 14.96 5 16.5 5c2 0 3.5 1.5 3.5 3.5 0 2.89-3.14 5.74-7.9 10.05z"/></symbol>
+  <symbol id="i-heart-fill" viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></symbol>
+  <symbol id="i-playlist-add" viewBox="0 0 24 24"><path d="M14 10H2v2h12v-2zm0-4H2v2h12V6zm4 8v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zM2 16h8v-2H2v2z"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0016 9.5 6.5 6.5 0 109.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 00.12-.61l-1.92-3.32a.49.49 0 00-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 00-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 00-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1115.6 12 3.6 3.6 0 0112 15.6z"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="M7.41 15.41L12 10.83l4.59 4.58L18 14l-6-6-6 6z"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6z"/></symbol>
+  <symbol id="i-drag" viewBox="0 0 24 24"><path d="M11 18c0 1.1-.9 2-2 2s-2-.9-2-2 .9-2 2-2 2 .9 2 2zm-2-8c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0-6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm6 4c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M9 16h6v-6h4l-7-7-7 7h4zm-4 2h14v2H5z"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a.996.996 0 000-1.41l-2.34-2.34a.996.996 0 00-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></symbol>
+  <symbol id="i-note" viewBox="0 0 24 24"><path d="M12 3v10.55A4 4 0 1014 17V7h4V3h-6z"/></symbol>
+</svg>
+
+<div class="app">
+  <header class="topbar">
+    <div class="brand" aria-label="Obsidian Tunes">
+      <svg class="i brand-ico"><use href="#i-note"/></svg>
+      <span class="brand-name">Obsidian<b>Tunes</b></span>
+    </div>
+    <form id="search-form" class="searchbar" role="search" autocomplete="off">
+      <svg class="i"><use href="#i-search"/></svg>
+      <input id="search-input" type="search" inputmode="search" enterkeyhint="search"
+             placeholder="Search songs, artists… or paste a video link / ID" aria-label="Search">
+      <button type="submit" class="btn primary sm">Search</button>
+    </form>
+    <button id="btn-settings" class="ic" title="Settings" aria-label="Settings"><svg class="i"><use href="#i-settings"/></svg></button>
+  </header>
+
+  <nav class="tabs" role="tablist">
+    <button class="tab active" data-view="search" role="tab">Search</button>
+    <button class="tab" data-view="favorites" role="tab">Favorites <span class="count" id="count-fav"></span></button>
+    <button class="tab" data-view="playlists" role="tab">Playlists <span class="count" id="count-pl"></span></button>
+  </nav>
+
+  <main class="content" id="content">
+    <section id="view-search" class="view active">
+      <div class="view-head">
+        <h2 id="search-title">Discover</h2>
+        <button id="btn-play-all-results" class="btn ghost sm" hidden><svg class="i"><use href="#i-play"/></svg> Play all</button>
+      </div>
+      <div id="search-status" class="status"></div>
+      <ul id="results" class="tracklist"></ul>
+    </section>
+
+    <section id="view-favorites" class="view">
+      <div class="view-head">
+        <h2>Favorites</h2>
+        <div class="row-actions">
+          <button id="btn-fav-play" class="btn ghost sm"><svg class="i"><use href="#i-play"/></svg> Play all</button>
+          <button id="btn-fav-queue" class="btn ghost sm"><svg class="i"><use href="#i-queue-add"/></svg> Queue all</button>
+        </div>
+      </div>
+      <ul id="fav-list" class="tracklist"></ul>
+      <div class="backup">
+        <button class="btn ghost sm" data-act="export"><svg class="i"><use href="#i-download"/></svg> Export backup (JSON)</button>
+        <button class="btn ghost sm" data-act="import"><svg class="i"><use href="#i-upload"/></svg> Import backup</button>
+        <input id="import-file" type="file" accept="application/json,.json" hidden>
+      </div>
+    </section>
+
+    <section id="view-playlists" class="view">
+      <div id="pl-index">
+        <div class="view-head">
+          <h2>Playlists</h2>
+          <button id="btn-new-playlist" class="btn primary sm"><svg class="i"><use href="#i-plus"/></svg> New playlist</button>
+        </div>
+        <ul id="pl-list" class="plgrid"></ul>
+        <div class="backup">
+          <button class="btn ghost sm" data-act="export"><svg class="i"><use href="#i-download"/></svg> Export backup (JSON)</button>
+          <button class="btn ghost sm" data-act="import"><svg class="i"><use href="#i-upload"/></svg> Import backup</button>
+        </div>
+      </div>
+      <div id="pl-detail" hidden>
+        <div class="view-head">
+          <div class="head-left">
+            <button id="btn-pl-back" class="ic" aria-label="Back to playlists"><svg class="i"><use href="#i-back"/></svg></button>
+            <h2 id="pl-name"></h2>
+          </div>
+          <div class="row-actions">
+            <button id="btn-pl-play" class="btn ghost sm"><svg class="i"><use href="#i-play"/></svg> Play</button>
+            <button id="btn-pl-queue" class="btn ghost sm"><svg class="i"><use href="#i-queue-add"/></svg> Queue</button>
+            <button id="btn-pl-rename" class="ic" title="Rename" aria-label="Rename"><svg class="i"><use href="#i-edit"/></svg></button>
+            <button id="btn-pl-delete" class="ic danger" title="Delete playlist" aria-label="Delete playlist"><svg class="i"><use href="#i-trash"/></svg></button>
+          </div>
+        </div>
+        <ul id="pl-tracks" class="tracklist"></ul>
+      </div>
+    </section>
+  </main>
+
+  <!-- Queue drawer -->
+  <aside id="queue" class="queue" aria-label="Up next queue" aria-hidden="true">
+    <div class="queue-head">
+      <h3>Up next</h3>
+      <div class="row-actions">
+        <button id="btn-queue-save" class="btn ghost sm" title="Save queue as playlist"><svg class="i"><use href="#i-playlist-add"/></svg> Save</button>
+        <button id="btn-queue-clear" class="btn ghost sm">Clear</button>
+        <button id="btn-queue-close" class="ic" aria-label="Close queue"><svg class="i"><use href="#i-close"/></svg></button>
+      </div>
+    </div>
+    <ul id="queue-list" class="tracklist queue-list"></ul>
+  </aside>
+  <div id="scrim" class="scrim"></div>
+
+  <!-- Player -->
+  <footer class="player" id="player">
+    <div class="p-info">
+      <img id="np-thumb" class="thumb" alt="" src="">
+      <div class="p-text">
+        <div id="np-title" class="t-title">Nothing playing</div>
+        <div id="np-artist" class="t-sub">Search for a song to begin</div>
+      </div>
+      <button id="np-fav" class="ic" aria-label="Toggle favorite"><svg class="i"><use href="#i-heart"/></svg></button>
+    </div>
+
+    <div class="p-center">
+      <div class="p-controls">
+        <button id="btn-shuffle" class="ic toggle" title="Shuffle" aria-label="Shuffle" aria-pressed="false"><svg class="i"><use href="#i-shuffle"/></svg></button>
+        <button id="btn-prev" class="ic" title="Previous" aria-label="Previous"><svg class="i"><use href="#i-prev"/></svg></button>
+        <button id="btn-play" class="play-btn" title="Play / Pause" aria-label="Play"><svg class="i"><use href="#i-play"/></svg><span class="spinner"></span></button>
+        <button id="btn-next" class="ic" title="Next" aria-label="Next"><svg class="i"><use href="#i-next"/></svg></button>
+        <button id="btn-loop" class="ic toggle" title="Loop: off" aria-label="Loop off"><svg class="i"><use href="#i-repeat"/></svg></button>
+      </div>
+      <div class="p-seek">
+        <span id="t-cur" class="time">0:00</span>
+        <input id="seek" type="range" min="0" max="1000" step="1" value="0" aria-label="Seek" disabled>
+        <span id="t-dur" class="time">0:00</span>
+      </div>
+    </div>
+
+    <div class="p-extra">
+      <button id="btn-mute" class="ic" title="Mute" aria-label="Mute"><svg class="i"><use href="#i-volume"/></svg></button>
+      <input id="volume" class="vol" type="range" min="0" max="1" step="0.01" value="1" aria-label="Volume">
+      <button id="btn-queue" class="ic" title="Queue" aria-label="Open queue"><svg class="i"><use href="#i-queue"/></svg><span id="queue-badge" class="badge" hidden>0</span></button>
+    </div>
+  </footer>
+</div>
+
+<audio id="audio" preload="auto" playsinline></audio>
+
+<!-- Settings -->
+<dialog id="dlg-settings" class="modal">
+  <div class="modal-head">
+    <h3>Settings</h3>
+    <button class="ic" data-close aria-label="Close"><svg class="i"><use href="#i-close"/></svg></button>
+  </div>
+  <div class="modal-body">
+    <h4>API instances</h4>
+    <p class="hint">Audio is resolved through public Piped / Invidious instances. The selected instance is tried first; if it fails, the rest are tried automatically. Public instances come and go — add your own if needed.</p>
+    <div class="row-actions wrap">
+      <button id="btn-test-all" class="btn primary sm">Test latency</button>
+      <button id="btn-reset-health" class="btn ghost sm">Reset status</button>
+    </div>
+    <ul id="inst-list" class="inst-list"></ul>
+
+    <h4>Add custom instance</h4>
+    <form id="inst-form" class="inst-form" autocomplete="off">
+      <select id="inst-type" aria-label="Instance type">
+        <option value="piped">Piped API</option>
+        <option value="invidious">Invidious</option>
+      </select>
+      <input id="inst-url" type="url" placeholder="https://pipedapi.example.com" required aria-label="Instance API URL">
+      <button class="btn primary sm" type="submit">Add</button>
+    </form>
+    <p class="hint">Piped: use the <em>API</em> URL (e.g. <code>pipedapi.…</code>), not the frontend. Invidious: the instance root URL. The instance must send CORS headers.</p>
+
+    <h4>Playback</h4>
+    <label class="field">Audio quality
+      <select id="set-quality">
+        <option value="best">Best available</option>
+        <option value="low">Data saver (lowest bitrate)</option>
+      </select>
+    </label>
+
+    <h4>Data</h4>
+    <div class="row-actions wrap">
+      <button class="btn ghost sm" data-act="export"><svg class="i"><use href="#i-download"/></svg> Export backup</button>
+      <button class="btn ghost sm" data-act="import"><svg class="i"><use href="#i-upload"/></svg> Import backup</button>
+      <button id="btn-clear-cache" class="btn ghost sm danger">Reset app data</button>
+    </div>
+  </div>
+</dialog>
+
+<!-- Add to playlist -->
+<dialog id="dlg-playlist" class="modal small">
+  <div class="modal-head">
+    <h3>Add to playlist</h3>
+    <button class="ic" data-close aria-label="Close"><svg class="i"><use href="#i-close"/></svg></button>
+  </div>
+  <div class="modal-body">
+    <div id="pick-title" class="hint"></div>
+    <ul id="pick-list" class="pick-list"></ul>
+    <form id="pick-form" class="inst-form" autocomplete="off">
+      <input id="pick-new" type="text" maxlength="60" placeholder="New playlist name" required aria-label="New playlist name">
+      <button class="btn primary sm" type="submit">Create &amp; add</button>
+    </form>
+  </div>
+</dialog>
+
+<!-- Name prompt -->
+<dialog id="dlg-name" class="modal small">
+  <form id="name-form" method="dialog" autocomplete="off">
+    <div class="modal-head">
+      <h3 id="name-title">Name</h3>
+      <button type="button" class="ic" data-close aria-label="Close"><svg class="i"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="modal-body">
+      <input id="name-input" type="text" maxlength="60" required aria-label="Name">
+      <div class="row-actions end">
+        <button type="button" class="btn ghost sm" data-close>Cancel</button>
+        <button type="submit" class="btn primary sm">Save</button>
+      </div>
+    </div>
+  </form>
+</dialog>
+
+<div id="toasts" class="toasts" aria-live="polite"></div>
+
+<script type="module" src="./app.js"></script>
+</body>
+</html>

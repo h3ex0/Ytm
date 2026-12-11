@@ -1,0 +1,40 @@
+# Obsidian Tunes
+
+A lightweight, audio-only streaming PWA (ytify-style) that runs 100% client-side. It never embeds a YouTube player and never contacts `youtube.com` / `ytimg.com` — search, metadata, thumbnails and audio all come through public **Piped** / **Invidious** API instances, with automatic fallback between them.
+
+Stack: vanilla HTML/CSS/ES modules. No build step.
+
+```
+index.html   style.css   app.js   manifest.json   sw.js   .nojekyll
+icons/       icon.svg, icon-192.png, icon-512.png, maskable-512.png
+```
+
+## Deploy to GitHub Pages
+
+1. **Create a repo** (e.g. `ytm`) and put these files at the **repository root** (`index.html` must be at the top level).
+2. Commit and push to `main`:
+   ```bash
+   git add . && git commit -m "Obsidian Tunes" && git push origin main
+   ```
+3. On GitHub: **Settings → Pages → Build and deployment → Source: "Deploy from a branch"**, Branch: `main`, folder `/ (root)` → **Save**.
+4. After ~1 minute the app is live at `https://<username>.github.io/<repo-name>/` (a user/org site named `<username>.github.io` is served from `/`).
+5. Open it in Chrome/Edge/Safari and use **Install app / Add to Home Screen**.
+
+### Project-subdirectory paths
+The site is served from `/<repo-name>/`, not `/`. Everything here is already relative, so nothing needs changing:
+- HTML uses `./style.css`, `./app.js`, `./manifest.json`, `./icons/…` (never `/style.css`).
+- `manifest.json` uses `"start_url": "./"`, `"scope": "./"` and `./icons/…`.
+- The service worker is registered as `./sw.js`, so its scope is the repo subfolder, and it precaches `./`-relative URLs.
+
+If you add files, keep using `./` paths. `.nojekyll` disables Jekyll processing. To test locally you must use HTTP (ES modules and service workers don't work from `file://`): `python3 -m http.server 8080`, then open `http://localhost:8080`.
+
+When you change shell files, bump `VERSION` in `sw.js` so installed clients pick up the update.
+
+## Using it
+- **Search** by text, or paste a video link/ID to play it directly (only parsed locally).
+- **Settings (gear)**: test instance latency, choose the active instance, add a custom Piped (API URL) or Invidious (root URL) instance, pick audio quality, export/import backups.
+- If the active instance fails, the rest are tried automatically. If a stream URL expires mid-song, a fresh URL is fetched and playback resumes at the same position.
+- Shortcuts: `Space` play/pause, `←/→` seek 5 s, `N`/`P` next/prev, `M` mute.
+
+## Caveats
+Public Piped/Invidious instances are volunteer-run; they go offline, rate-limit, or drop CORS headers without notice, and YouTube periodically breaks them. If search or playback fails everywhere, add a working instance (or your own self-hosted one) in Settings. Instance lists in `app.js` (`DEFAULT_INSTANCES`) are easy to edit.
