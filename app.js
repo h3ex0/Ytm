@@ -75,7 +75,22 @@ function toast(msg, kind = 'info', ms = 3200) {
 /* =====================================================================
  * 3. Multi-instance API engine (Piped primary, Invidious fallback)
  * ===================================================================== */
+// Invidious list mirrors the instances the live ytify client uses for streams (CORS-friendly), then Piped.
 const DEFAULT_INSTANCES = [
+  { id: 'inv-schenkel', type: 'invidious', name: 'Invidious · schenkel.eti.br', url: 'https://invidious.schenkel.eti.br' },
+  { id: 'inv-kemonomimi', type: 'invidious', name: 'Invidious · kemonomimi.nl', url: 'https://invidious.kemonomimi.nl' },
+  { id: 'inv-echostreamz', type: 'invidious', name: 'Invidious · echostreamz.com', url: 'https://echostreamz.com' },
+  { id: 'inv-chocolatemoo', type: 'invidious', name: 'Invidious · chocolatemoo53.com', url: 'https://yt.chocolatemoo53.com' },
+  { id: 'inv-chocolatemoo-eu', type: 'invidious', name: 'Invidious · eu.chocolatemoo53.com', url: 'https://eu.yt.chocolatemoo53.com' },
+  { id: 'inv-omada', type: 'invidious', name: 'Invidious · omada.cafe', url: 'https://yt.omada.cafe' },
+  { id: 'inv-melmac', type: 'invidious', name: 'Invidious · melmac.space', url: 'https://iv.melmac.space' },
+  { id: 'inv-materialio', type: 'invidious', name: 'Invidious · materialio.us', url: 'https://invidious.materialio.us' },
+  { id: 'inv-thepixora', type: 'invidious', name: 'Invidious · thepixora.com', url: 'https://inv.thepixora.com' },
+  { id: 'inv-darkness', type: 'invidious', name: 'Invidious · darkness.services', url: 'https://invidious.darkness.services' },
+  { id: 'inv-nadeko', type: 'invidious', name: 'Invidious · nadeko.net', url: 'https://inv.nadeko.net' },
+  { id: 'inv-nerdvpn', type: 'invidious', name: 'Invidious · nerdvpn.de', url: 'https://invidious.nerdvpn.de' },
+  { id: 'inv-tiekoetter', type: 'invidious', name: 'Invidious · tiekoetter.com', url: 'https://invidious.tiekoetter.com' },
+  { id: 'inv-yewtu', type: 'invidious', name: 'Invidious · yewtu.be', url: 'https://yewtu.be' },
   { id: 'piped-kavin', type: 'piped', name: 'Piped · kavin.rocks', url: 'https://pipedapi.kavin.rocks' },
   { id: 'piped-kavin-libre', type: 'piped', name: 'Piped · kavin.rocks libre', url: 'https://pipedapi-libre.kavin.rocks' },
   { id: 'piped-leptons', type: 'piped', name: 'Piped · leptons.xyz', url: 'https://pipedapi.leptons.xyz' },
@@ -91,11 +106,6 @@ const DEFAULT_INSTANCES = [
   { id: 'piped-privatecoffee', type: 'piped', name: 'Piped · private.coffee', url: 'https://api.piped.private.coffee' },
   { id: 'piped-darkness', type: 'piped', name: 'Piped · darkness.services', url: 'https://pipedapi.darkness.services' },
   { id: 'piped-orangenet', type: 'piped', name: 'Piped · orangenet.cc', url: 'https://pipedapi.orangenet.cc' },
-  { id: 'inv-nadeko', type: 'invidious', name: 'Invidious · nadeko.net', url: 'https://inv.nadeko.net' },
-  { id: 'inv-nerdvpn', type: 'invidious', name: 'Invidious · nerdvpn.de', url: 'https://invidious.nerdvpn.de' },
-  { id: 'inv-chocolatemoo', type: 'invidious', name: 'Invidious · chocolatemoo53.com', url: 'https://yt.chocolatemoo53.com' },
-  { id: 'inv-tiekoetter', type: 'invidious', name: 'Invidious · tiekoetter.com', url: 'https://invidious.tiekoetter.com' },
-  { id: 'inv-yewtu', type: 'invidious', name: 'Invidious · yewtu.be', url: 'https://yewtu.be' },
 ];
 
 /* Instance lists are also discovered at runtime from the projects' public docs on raw.githubusercontent.com
@@ -209,12 +219,12 @@ const Adapters = {
     },
     async stream(inst, id) {
       const base = inst.url;
-      const d = await fetchJson(`${base}/api/v1/videos/${id}?local=true`, 10000);
+      const d = await fetchJson(`${base}/api/v1/videos/${id}`, 10000);
       if (d.error) throw new Error(String(d.error).slice(0, 80));
       const fmts = (d.adaptiveFormats || []).filter((f) => f.url && String(f.type || '').startsWith('audio/'));
       if (!fmts.length) throw new Error('no audio streams');
       return {
-        candidates: fmts.map((f) => ({ url: absUrl(f.url, base), mime: f.type, bitrate: Number(f.bitrate) || 0, label: f.audioQuality || '' })),
+        candidates: fmts.map((f) => ({ url: absUrl(f.url, base), mime: f.type, bitrate: Number(f.bitrate) || 0, label: f.audioQuality || '', proxyBase: base })),
         meta: sanitizeTrack({ id, title: d.title, artist: (d.author || '').replace(/ - Topic$/, ''), duration: d.lengthSeconds, thumb: Adapters.invidious.thumb(d.videoThumbnails, base) }),
       };
     },
@@ -249,21 +259,30 @@ const Engine = {
     this.listeners.forEach((fn) => fn());
   },
 
-  /** Run op(inst) over instances until one succeeds. */
-  async run(op, maxAttempts = 14) {
+  /** Run op(inst) over instances in parallel batches of 4; the first success wins. */
+  async run(op, maxAttempts = 16, batch = 4) {
     const errors = [];
-    for (const inst of this.order().slice(0, maxAttempts)) {
-      const t0 = performance.now();
+    const list = this.order().slice(0, maxAttempts);
+    for (let i = 0; i < list.length; i += batch) {
+      const group = list.slice(i, i + batch);
+      const attempts = group.map(async (inst) => {
+        const t0 = performance.now();
+        try {
+          const result = await op(inst);
+          return { result, inst, ms: Math.round(performance.now() - t0) };
+        } catch (e) {
+          this.mark(inst, false);
+          errors.push(`${inst.name}: ${e.message}`);
+          throw e;
+        }
+      });
       try {
-        const result = await op(inst);
-        this.mark(inst, true, Math.round(performance.now() - t0));
-        return { result, inst };
-      } catch (e) {
-        this.mark(inst, false);
-        errors.push(`${inst.name}: ${e.message}`);
-      }
+        const win = await Promise.any(attempts);
+        this.mark(win.inst, true, win.ms);
+        return { result: win.result, inst: win.inst };
+      } catch { /* whole batch failed, next batch */ }
     }
-    const err = new Error('All API instances failed. Open Settings to test or add an instance.');
+    const err = new Error('All API instances failed. Open Settings to test, update the list or add an instance.');
     err.details = errors;
     throw err;
   },
@@ -285,8 +304,14 @@ const Engine = {
   async stream(id, attempt = 0) {
     const { result } = await this.run((inst) => Adapters[inst.type].stream(inst, id));
     const ranked = this.rank(result.candidates);
-    const pick = ranked[attempt % ranked.length];
-    return { url: pick.url, mime: pick.mime, bitrate: pick.bitrate, meta: result.meta };
+    // Like ytify: first try the direct stream host; on retries route the same URL through the
+    // Invidious instance (swap origin) in case the direct host rejects this client.
+    const pick = ranked[Math.floor(attempt / 2) % ranked.length];
+    let url = pick.url;
+    if (attempt % 2 === 1 && pick.proxyBase) {
+      try { url = url.replace(new URL(url).origin, pick.proxyBase); } catch { /* keep */ }
+    }
+    return { url, mime: pick.mime, bitrate: pick.bitrate, meta: result.meta };
   },
 
   async test(inst) {
@@ -888,6 +913,12 @@ const Search = {
       if (my !== this.seq) return;
       status.className = 'status error';
       status.textContent = e.message;
+      if (e.details && e.details.length) {
+        const d = document.createElement('details');
+        const sm = document.createElement('summary'); sm.textContent = 'Show per-instance errors';
+        const pre = document.createElement('pre'); pre.className = 'errlog'; pre.textContent = e.details.join('\n');
+        d.append(sm, pre); status.append(d);
+      }
       console.warn('Search failed', e.details || e);
     }
   },
@@ -1159,6 +1190,7 @@ function boot() {
   if (!state.queue || !Array.isArray(state.queue.items)) state.queue = { items: [], index: -1 };
   if (state.queue.index >= state.queue.items.length) state.queue.index = state.queue.items.length - 1;
   if (!Array.isArray(state.settings.discovered)) state.settings.discovered = [];
+  if ((state.settings.v || 0) < 3) { state.settings.v = 3; state.settings.active = DEFAULT_INSTANCES[0].id; state.settings.discovered = []; state.settings.discoveredAt = 0; save.settings(); }
   if (!Engine.all().some((i) => i.id === state.settings.active)) state.settings.active = DEFAULT_INSTANCES[0].id;
   if (Date.now() - (state.settings.discoveredAt || 0) > 12 * 3600e3) discoverInstances().then(() => Settings.render()).catch(() => {});
 
