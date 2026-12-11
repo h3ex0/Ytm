@@ -1,6 +1,6 @@
 /* Obsidian Tunes service worker — caches the static UI shell only.
  * API calls and audio streams (cross-origin) are never intercepted. */
-const VERSION = 'v1';
+const VERSION = 'v2';
 const CACHE = `obsidian-tunes-${VERSION}`;
 const SHELL = [
   './', './index.html', './style.css', './app.js', './manifest.json',

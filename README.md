@@ -38,3 +38,6 @@ When you change shell files, bump `VERSION` in `sw.js` so installed clients pick
 
 ## Caveats
 Public Piped/Invidious instances are volunteer-run; they go offline, rate-limit, or drop CORS headers without notice, and YouTube periodically breaks them. If search or playback fails everywhere, add a working instance (or your own self-hosted one) in Settings. Instance lists in `app.js` (`DEFAULT_INSTANCES`) are easy to edit.
+
+## If instances are blocked on your network
+The app ships with 20 built-in instances on many different domains and, on startup (and via **Settings → Update list from GitHub**), re-downloads the current public instance lists from `raw.githubusercontent.com` (TeamPiped and iv-org docs), so it keeps working when GitHub is reachable but specific instance domains are not. The extraction itself still needs a Piped/Invidious server somewhere: GitHub Pages cannot do it. If every public instance is blocked for you, self-host Piped (e.g. on a free VPS/Docker) and add its API URL in Settings.

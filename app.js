@@ -36,7 +36,7 @@ const Store = {
 };
 
 const state = {
-  settings: Object.assign({ active: 'piped-kavin', custom: [], quality: 'best' }, Store.get('settings', {})),
+  settings: Object.assign({ active: 'piped-kavin', custom: [], discovered: [], discoveredAt: 0, quality: 'best' }, Store.get('settings', {})),
   favorites: Store.get('favorites', []),
   playlists: Store.get('playlists', []),
   queue: Store.get('queue', { items: [], index: -1 }),
@@ -77,14 +77,65 @@ function toast(msg, kind = 'info', ms = 3200) {
  * ===================================================================== */
 const DEFAULT_INSTANCES = [
   { id: 'piped-kavin', type: 'piped', name: 'Piped · kavin.rocks', url: 'https://pipedapi.kavin.rocks' },
-  { id: 'piped-adminforge', type: 'piped', name: 'Piped · adminforge.de', url: 'https://pipedapi.adminforge.de' },
+  { id: 'piped-kavin-libre', type: 'piped', name: 'Piped · kavin.rocks libre', url: 'https://pipedapi-libre.kavin.rocks' },
   { id: 'piped-leptons', type: 'piped', name: 'Piped · leptons.xyz', url: 'https://pipedapi.leptons.xyz' },
-  { id: 'piped-privatecoffee', type: 'piped', name: 'Piped · private.coffee', url: 'https://api.piped.private.coffee' },
   { id: 'piped-nosebs', type: 'piped', name: 'Piped · nosebs.ru', url: 'https://pipedapi.nosebs.ru' },
+  { id: 'piped-privacy', type: 'piped', name: 'Piped · privacy.com.de', url: 'https://piped-api.privacy.com.de' },
+  { id: 'piped-adminforge', type: 'piped', name: 'Piped · adminforge.de', url: 'https://pipedapi.adminforge.de' },
+  { id: 'piped-pipedyt', type: 'piped', name: 'Piped · piped.yt', url: 'https://api.piped.yt' },
+  { id: 'piped-drgns', type: 'piped', name: 'Piped · drgns.space', url: 'https://pipedapi.drgns.space' },
+  { id: 'piped-owo', type: 'piped', name: 'Piped · owo.si', url: 'https://pipedapi.owo.si' },
+  { id: 'piped-ducks', type: 'piped', name: 'Piped · ducks.party', url: 'https://pipedapi.ducks.party' },
+  { id: 'piped-codespace', type: 'piped', name: 'Piped · codespace.cz', url: 'https://piped-api.codespace.cz' },
+  { id: 'piped-reallyaweso', type: 'piped', name: 'Piped · reallyaweso.me', url: 'https://pipedapi.reallyaweso.me' },
+  { id: 'piped-privatecoffee', type: 'piped', name: 'Piped · private.coffee', url: 'https://api.piped.private.coffee' },
+  { id: 'piped-darkness', type: 'piped', name: 'Piped · darkness.services', url: 'https://pipedapi.darkness.services' },
+  { id: 'piped-orangenet', type: 'piped', name: 'Piped · orangenet.cc', url: 'https://pipedapi.orangenet.cc' },
   { id: 'inv-nadeko', type: 'invidious', name: 'Invidious · nadeko.net', url: 'https://inv.nadeko.net' },
   { id: 'inv-nerdvpn', type: 'invidious', name: 'Invidious · nerdvpn.de', url: 'https://invidious.nerdvpn.de' },
+  { id: 'inv-chocolatemoo', type: 'invidious', name: 'Invidious · chocolatemoo53.com', url: 'https://yt.chocolatemoo53.com' },
+  { id: 'inv-tiekoetter', type: 'invidious', name: 'Invidious · tiekoetter.com', url: 'https://invidious.tiekoetter.com' },
   { id: 'inv-yewtu', type: 'invidious', name: 'Invidious · yewtu.be', url: 'https://yewtu.be' },
 ];
+
+/* Instance lists are also discovered at runtime from the projects' public docs on raw.githubusercontent.com
+ * (useful when individual instance domains are blocked, but GitHub is reachable). */
+const DISCOVERY = {
+  piped: 'https://raw.githubusercontent.com/TeamPiped/documentation/main/content/docs/public-instances/index.md',
+  invidious: 'https://raw.githubusercontent.com/iv-org/documentation/master/docs/instances.md',
+};
+async function fetchText(url, ms = 10000) {
+  const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), ms);
+  try { const r = await fetch(url, { signal: ctl.signal, credentials: 'omit' }); if (!r.ok) throw new Error('HTTP ' + r.status); return await r.text(); }
+  finally { clearTimeout(t); }
+}
+async function discoverInstances() {
+  const found = [];
+  const [pm, im] = await Promise.allSettled([fetchText(DISCOVERY.piped), fetchText(DISCOVERY.invidious)]);
+  if (pm.status === 'fulfilled') {
+    pm.value.split('\n').forEach((line) => {
+      const cells = line.split('|').map((c) => c.trim()).filter(Boolean);
+      const k = cells.findIndex((c) => /^https:\/\/[\w.-]+\/?$/.test(c));
+      const url = k > 0 ? cells[k] : null;
+      if (url) found.push({ type: 'piped', url: url.replace(/\/$/, ''), name: cells[k - 1] });
+    });
+  }
+  if (im.status === 'fulfilled') {
+    const sect = im.value.split(/^###/m)[0];
+    for (const m of sect.matchAll(/^\*\s*\[([^\]]+)\]\((https:\/\/[^)\s]+)\)/gm)) {
+      if (/\.(onion|i2p|ygg)\b/.test(m[2])) continue;
+      found.push({ type: 'invidious', url: m[2].replace(/\/$/, ''), name: m[1] });
+    }
+  }
+  if (!found.length) throw new Error('could not fetch instance lists from GitHub');
+  const known = new Set(DEFAULT_INSTANCES.map((i) => i.url));
+  const seen = new Set();
+  state.settings.discovered = found.filter((f) => !known.has(f.url) && !seen.has(f.url) && seen.add(f.url))
+    .map((f) => ({ id: 'd-' + hostOf(f.url), type: f.type, url: f.url, name: `${f.type === 'piped' ? 'Piped' : 'Invidious'} · ${f.name} (auto)` }));
+  state.settings.discoveredAt = Date.now();
+  save.settings();
+  return state.settings.discovered.length;
+}
 
 async function fetchJson(url, ms = 7500) {
   const ctl = new AbortController();
@@ -176,7 +227,7 @@ const Engine = {
   sticky: null,               // last instance that worked this session
   listeners: new Set(),
 
-  all() { return [...DEFAULT_INSTANCES, ...state.settings.custom]; },
+  all() { return [...DEFAULT_INSTANCES, ...(state.settings.discovered || []), ...state.settings.custom]; },
 
   failedRecently(inst) {
     const h = this.health.get(inst.id);
@@ -199,7 +250,7 @@ const Engine = {
   },
 
   /** Run op(inst) over instances until one succeeds. */
-  async run(op, maxAttempts = 6) {
+  async run(op, maxAttempts = 14) {
     const errors = [];
     for (const inst of this.order().slice(0, maxAttempts)) {
       const t0 = performance.now();
@@ -1043,6 +1094,12 @@ function bindEvents() {
   // Settings
   $('#btn-settings').addEventListener('click', () => { Settings.render(); openDialog($('#dlg-settings')); });
   $('#btn-test-all').addEventListener('click', () => Settings.testAll());
+  $('#btn-discover').addEventListener('click', async () => {
+    const b = $('#btn-discover'); b.disabled = true; b.textContent = 'Fetching…';
+    try { const n = await discoverInstances(); Settings.render(); toast(`Instance list updated from GitHub (+${n} new)`); }
+    catch (e) { toast(e.message, 'error'); }
+    b.disabled = false; b.textContent = 'Update list from GitHub';
+  });
   $('#btn-reset-health').addEventListener('click', () => { Engine.health.clear(); Engine.sticky = null; Settings.render(); });
   $('#inst-form').addEventListener('submit', (e) => { e.preventDefault(); Settings.add($('#inst-type').value, $('#inst-url').value); $('#inst-url').value = ''; });
   $('#inst-list').addEventListener('click', (e) => {
@@ -1101,7 +1158,9 @@ function boot() {
   if (!Array.isArray(state.settings.custom)) state.settings.custom = [];
   if (!state.queue || !Array.isArray(state.queue.items)) state.queue = { items: [], index: -1 };
   if (state.queue.index >= state.queue.items.length) state.queue.index = state.queue.items.length - 1;
+  if (!Array.isArray(state.settings.discovered)) state.settings.discovered = [];
   if (!Engine.all().some((i) => i.id === state.settings.active)) state.settings.active = DEFAULT_INSTANCES[0].id;
+  if (Date.now() - (state.settings.discoveredAt || 0) > 12 * 3600e3) discoverInstances().then(() => Settings.render()).catch(() => {});
 
   Player.init();
   bindEvents();
