@@ -36,7 +36,7 @@ const Store = {
 };
 
 const state = {
-  settings: Object.assign({ active: 'piped-kavin', custom: [], discovered: [], discoveredAt: 0, quality: 'best' }, Store.get('settings', {})),
+  settings: Object.assign({ active: 'piped-kavin', custom: [], discovered: [], discoveredAt: 0, libraries: [], quality: 'best' }, Store.get('settings', {})),
   favorites: Store.get('favorites', []),
   playlists: Store.get('playlists', []),
   queue: Store.get('queue', { items: [], index: -1 }),
@@ -299,6 +299,54 @@ const Archive = {
   },
 };
 
+/* Your own music stored in public GitHub repos (mp3/m4a/ogg/flac…). Files are listed through api.github.com
+ * and streamed from raw.githubusercontent.com (jsDelivr as fallback) — hosts that are rarely blocked. */
+const GitHub = {
+  prefix: 'gh_',
+  cache: new Map(),
+  EXT: /\.(mp3|m4a|aac|ogg|oga|opus|flac|wav)$/i,
+  is: (id) => String(id).startsWith('gh_'),
+  parseRepo(input) {
+    const m = /^(?:https?:\/\/github\.com\/)?([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/.exec(String(input).trim());
+    return m ? `${m[1]}/${m[2]}` : null;
+  },
+  encPath: (p) => p.split('/').map(encodeURIComponent).join('/'),
+  async files(repo) {
+    if (this.cache.has(repo)) return this.cache.get(repo);
+    let d;
+    try { d = await fetchJson(`https://api.github.com/repos/${repo}/git/trees/HEAD?recursive=1`, 12000); }
+    catch (e) { throw new Error(e.message === 'HTTP 403' ? `${repo}: GitHub API rate limit reached (60/hour) — try again later` : e.message === 'HTTP 404' ? `${repo}: repo not found or private` : `${repo}: ${e.message}`); }
+    const list = (d.tree || []).filter((n) => n.type === 'blob' && this.EXT.test(n.path)).map((n) => {
+      const parts = n.path.split('/'); const file = parts.pop();
+      const title = file.replace(this.EXT, '').replace(/^\d{1,3}[\s._-]+/, '').replace(/[_]+/g, ' ').trim() || file;
+      return sanitizeTrack({ id: this.prefix + repo + '|' + n.path, title, artist: parts.length ? parts[parts.length - 1] : repo.split('/')[1], duration: 0 });
+    });
+    this.cache.set(repo, list);
+    return list;
+  },
+  async search(q) {
+    const libs = state.settings.libraries;
+    if (!libs.length) throw new Error('No GitHub libraries yet — add one in Settings (owner/repo with music files).');
+    const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+    const out = []; const errors = [];
+    for (const repo of libs) {
+      try { (await this.files(repo)).forEach((t) => { const hay = (t.id.split('|')[1] + ' ' + t.title + ' ' + t.artist).toLowerCase(); if (words.every((w) => hay.includes(w))) out.push(t); }); }
+      catch (e) { errors.push(e.message); }
+    }
+    if (!out.length && errors.length) { const err = new Error(errors[0]); err.details = errors; throw err; }
+    return out.slice(0, 200);
+  },
+  async stream(id, attempt = 0) {
+    const [repo, path] = id.slice(this.prefix.length).split('|');
+    const enc = this.encPath(path);
+    const url = attempt % 2 === 1 ? `https://cdn.jsdelivr.net/gh/${repo}/${enc}` : `https://raw.githubusercontent.com/${repo}/HEAD/${enc}`;
+    const ext = (/\.(\w+)$/.exec(path) || [])[1] || 'mp3';
+    const mime = { mp3: 'audio/mpeg', m4a: 'audio/mp4', aac: 'audio/aac', ogg: 'audio/ogg', oga: 'audio/ogg', opus: 'audio/ogg', flac: 'audio/flac', wav: 'audio/wav' }[ext.toLowerCase()] || 'audio/mpeg';
+    const t = (this.cache.get(repo) || []).find((x) => x.id === id);
+    return { url, mime, bitrate: 0, meta: t || sanitizeTrack({ id, title: path.split('/').pop(), artist: repo }) };
+  },
+};
+
 const Engine = {
   health: new Map(),          // id -> { latency, failedAt, ok }
   sticky: null,               // last instance that worked this session
@@ -371,6 +419,7 @@ const Engine = {
   async stream(id, attempt = 0) {
     if (Audius.is(id)) return Audius.stream(id);
     if (Archive.is(id)) return Archive.stream(id);
+    if (GitHub.is(id)) return GitHub.stream(id, attempt);
     const { result } = await this.run((inst) => Adapters[inst.type].stream(inst, id));
     const ranked = this.rank(result.candidates);
     // Like ytify: first try the direct stream host; on retries route the same URL through the
@@ -957,7 +1006,7 @@ const Search = {
   },
   async run(q) {
     q = q.trim();
-    if (!q) return;
+    if (!q && state.prefs.source !== 'github') return;
     const my = ++this.seq;
     const status = $('#search-status');
     UI.showView('search');
@@ -976,11 +1025,13 @@ const Search = {
         results = await Audius.search(q); via = ' · via Audius';
       } else if (src === 'archive') {
         results = await Archive.search(q); via = ' · via Internet Archive';
+      } else if (src === 'github') {
+        results = await GitHub.search(q); via = ' · from your GitHub libraries';
       } else if (src === 'youtube') {
         results = await Engine.search(q);
         via = Engine.sticky ? ' · via ' + (Engine.all().find((i) => i.id === Engine.sticky) || {}).name : '';
       } else { // all: Audius → Internet Archive → YouTube instances
-        const tries = [['Audius', () => Audius.search(q)], ['Internet Archive', () => Archive.search(q)], ['YouTube', () => Engine.search(q)]];
+        const tries = [...(state.settings.libraries.length ? [['GitHub', () => GitHub.search(q)]] : []), ['Audius', () => Audius.search(q)], ['Internet Archive', () => Archive.search(q)], ['YouTube', () => Engine.search(q)]];
         const failures = [];
         for (const [name, fn] of tries) {
           try { const r = await fn(); results = r; if (r.length) { via = ' · via ' + name; break; } } catch (e) { failures.push(name + ': ' + (e.message || e) + (e.details ? ' [' + e.details.join('; ') + ']' : '')); }
@@ -1029,6 +1080,9 @@ const Settings = {
       </li>`;
     }).join('');
     $('#set-quality').value = state.settings.quality;
+    $('#lib-list').innerHTML = state.settings.libraries.length
+      ? state.settings.libraries.map((r) => `<li class="inst" data-lib="${esc(r)}" style="grid-template-columns:1fr auto"><div class="info"><div class="name">${esc(r)}</div></div><button class="ic danger" data-act="rmlib" aria-label="Remove library">${ico('trash')}</button></li>`).join('')
+      : '<li class="hint">No libraries yet.</li>';
   },
   async testAll() {
     const btn = $('#btn-test-all');
@@ -1230,6 +1284,19 @@ function bindEvents() {
     }
   });
   $('#inst-list').addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[data-act="use"]')) { e.preventDefault(); e.target.click(); } });
+  $('#lib-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const repo = GitHub.parseRepo($('#lib-input').value);
+    if (!repo) { toast('Use the form owner/repo', 'error'); return; }
+    if (!state.settings.libraries.includes(repo)) state.settings.libraries.push(repo);
+    GitHub.cache.delete(repo); save.settings(); $('#lib-input').value = ''; Settings.render();
+    state.prefs.source = 'github'; save.prefs(); $('#search-source').value = 'github';
+    toast('Library added — search with an empty term or a word to list tracks');
+  });
+  $('#lib-list').addEventListener('click', (e) => {
+    const li = e.target.closest('[data-lib]'); if (!li || !e.target.closest('[data-act="rmlib"]')) return;
+    state.settings.libraries = state.settings.libraries.filter((r) => r !== li.dataset.lib); save.settings(); Settings.render();
+  });
   $('#set-quality').addEventListener('change', (e) => { state.settings.quality = e.target.value; save.settings(); toast('Quality applies to the next track'); });
   $('#btn-clear-cache').addEventListener('click', async () => {
     if (!confirm('Erase favorites, playlists, queue and settings from this browser?')) return;
@@ -1275,6 +1342,7 @@ function boot() {
   if (!state.queue || !Array.isArray(state.queue.items)) state.queue = { items: [], index: -1 };
   if (state.queue.index >= state.queue.items.length) state.queue.index = state.queue.items.length - 1;
   if (!Array.isArray(state.settings.discovered)) state.settings.discovered = [];
+  if (!Array.isArray(state.settings.libraries)) state.settings.libraries = [];
   if ((state.settings.v || 0) < 4) { state.prefs.source = 'audius'; save.prefs(); state.settings.v = 4; save.settings(); }
   if (!state.settings.migrated3) { state.settings.migrated3 = true; state.settings.active = DEFAULT_INSTANCES[0].id; state.settings.discovered = []; state.settings.discoveredAt = 0; save.settings(); }
   if (!Engine.all().some((i) => i.id === state.settings.active)) state.settings.active = DEFAULT_INSTANCES[0].id;

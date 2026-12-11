@@ -78,6 +78,7 @@
           <select id="search-source" aria-label="Search source">
             <option value="audius">Audius (no YouTube)</option>
             <option value="archive">Internet Archive (no YouTube)</option>
+            <option value="github">My GitHub libraries</option>
             <option value="all">All sources</option>
             <option value="youtube">YouTube (Piped/Invidious)</option>
           </select>
@@ -210,6 +211,14 @@
       <button class="btn primary sm" type="submit">Add</button>
     </form>
     <p class="hint">Piped: use the <em>API</em> URL (e.g. <code>pipedapi.…</code>), not the frontend. Invidious: the instance root URL. The instance must send CORS headers.</p>
+
+    <h4>My GitHub music libraries</h4>
+    <p class="hint">Add a public repo that contains your own audio files (mp3, m4a, ogg, flac, wav…). Streams come from <code>raw.githubusercontent.com</code>, so no YouTube or third-party API is involved. Only use music you own or have the rights to share.</p>
+    <ul id="lib-list" class="inst-list"></ul>
+    <form id="lib-form" class="inst-form" autocomplete="off">
+      <input id="lib-input" type="text" placeholder="owner/repo or https://github.com/owner/repo" required aria-label="GitHub repository">
+      <button class="btn primary sm" type="submit">Add</button>
+    </form>
 
     <h4>Playback</h4>
     <label class="field">Audio quality
