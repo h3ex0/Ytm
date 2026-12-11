@@ -78,6 +78,7 @@
           <select id="search-source" aria-label="Search source">
             <option value="audius">Audius (no YouTube)</option>
             <option value="archive">Internet Archive (no YouTube)</option>
+            <option value="drive">My Google Drive</option>
             <option value="github">My GitHub libraries</option>
             <option value="all">All sources</option>
             <option value="youtube">YouTube (Piped/Invidious)</option>
@@ -211,6 +212,15 @@
       <button class="btn primary sm" type="submit">Add</button>
     </form>
     <p class="hint">Piped: use the <em>API</em> URL (e.g. <code>pipedapi.…</code>), not the frontend. Invidious: the instance root URL. The instance must send CORS headers.</p>
+
+    <h4>My Google Drive music</h4>
+    <p class="hint">Upload your mp3s to a Drive folder, set it to <b>Share → Anyone with the link → Viewer</b>, and paste the folder link here. You also need a free Drive API key: Google Cloud Console → create project → enable <i>Google Drive API</i> → Credentials → Create API key (restrict it to the Drive API and to your site's address). The key is stored only in this browser, never in the code.</p>
+    <input id="drive-key" type="password" placeholder="Drive API key" autocomplete="off" aria-label="Google Drive API key">
+    <ul id="drive-list" class="inst-list"></ul>
+    <form id="drive-form" class="inst-form" autocomplete="off">
+      <input id="drive-input" type="text" placeholder="https://drive.google.com/drive/folders/…" required aria-label="Drive folder link">
+      <button class="btn primary sm" type="submit">Add folder</button>
+    </form>
 
     <h4>My GitHub music libraries</h4>
     <p class="hint">Add a public repo that contains your own audio files (mp3, m4a, ogg, flac, wav…). Streams come from <code>raw.githubusercontent.com</code>, so no YouTube or third-party API is involved. Only use music you own or have the rights to share.</p>

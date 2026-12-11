@@ -36,7 +36,7 @@ const Store = {
 };
 
 const state = {
-  settings: Object.assign({ active: 'piped-kavin', custom: [], discovered: [], discoveredAt: 0, libraries: [], quality: 'best' }, Store.get('settings', {})),
+  settings: Object.assign({ active: 'piped-kavin', custom: [], discovered: [], discoveredAt: 0, libraries: [], drive: { key: '', folders: [] }, quality: 'best' }, Store.get('settings', {})),
   favorites: Store.get('favorites', []),
   playlists: Store.get('playlists', []),
   queue: Store.get('queue', { items: [], index: -1 }),
@@ -347,6 +347,77 @@ const GitHub = {
   },
 };
 
+/* Google Drive library: mp3s you upload to a folder shared as "Anyone with the link".
+ * Listing/streaming uses the Drive v3 API with YOUR OWN API key, which is stored only in this browser. */
+const Drive = {
+  prefix: 'gd_',
+  cache: new Map(),   // folderId -> tracks
+  names: new Map(),   // fileId -> track
+  EXT: /\.(mp3|m4a|aac|ogg|oga|opus|flac|wav)$/i,
+  is: (id) => String(id).startsWith('gd_'),
+  parseId(input) {
+    const v = String(input).trim();
+    const m = /\/folders\/([\w-]{10,})/.exec(v) || /\/d\/([\w-]{10,})/.exec(v) || /[?&]id=([\w-]{10,})/.exec(v);
+    if (m) return m[1];
+    return /^[\w-]{10,}$/.test(v) ? v : null;
+  },
+  async api(path) {
+    const key = state.settings.drive.key;
+    if (!key) throw new Error('Add your Google Drive API key in Settings first.');
+    try { return await fetchJson(`https://www.googleapis.com/drive/v3/${path}${path.includes('?') ? '&' : '?'}key=${encodeURIComponent(key)}`, 12000); }
+    catch (e) {
+      throw new Error(e.message === 'HTTP 403' ? 'Drive refused the request: check the API key, that the Drive API is enabled, and that the folder is shared as "Anyone with the link".'
+        : e.message === 'HTTP 404' ? 'Drive folder not found (is it shared with "Anyone with the link"?)' : e.message === 'HTTP 400' ? 'Drive rejected the API key.' : 'Drive: ' + e.message);
+    }
+  },
+  async list(folderId, folderName = '', depth = 0) {
+    const out = [];
+    let token = '';
+    do {
+      const q = encodeURIComponent(`'${folderId}' in parents and trashed=false`);
+      const d = await this.api(`files?q=${q}&pageSize=1000&fields=nextPageToken,files(id,name,mimeType)${token ? '&pageToken=' + encodeURIComponent(token) : ''}`);
+      for (const f of d.files || []) {
+        if (f.mimeType === 'application/vnd.google-apps.folder') { if (depth < 3) out.push(...await this.list(f.id, f.name, depth + 1)); }
+        else if (String(f.mimeType).startsWith('audio/') || this.EXT.test(f.name)) {
+          const t = sanitizeTrack({ id: this.prefix + f.id, title: f.name.replace(this.EXT, '').replace(/^\d{1,3}[\s._-]+/, '').replace(/_/g, ' ').trim() || f.name, artist: folderName, duration: 0 });
+          t.mime = f.mimeType; this.names.set(f.id, t); out.push(t);
+        }
+      }
+      token = d.nextPageToken || '';
+    } while (token);
+    return out;
+  },
+  async folder(id) {
+    if (!this.cache.has(id)) {
+      let name = '';
+      try { name = (await this.api(`files/${id}?fields=name`)).name || ''; } catch (e) { throw e; }
+      this.cache.set(id, await this.list(id, name));
+    }
+    return this.cache.get(id);
+  },
+  async search(q) {
+    const cfg = state.settings.drive;
+    if (!cfg.key || !cfg.folders.length) throw new Error('Set up Google Drive in Settings: API key + a shared folder link.');
+    const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+    const out = [], errors = [];
+    for (const id of cfg.folders) {
+      try { (await this.folder(id)).forEach((t) => { if (words.every((w) => (t.title + ' ' + t.artist).toLowerCase().includes(w))) out.push(t); }); }
+      catch (e) { errors.push(e.message); }
+    }
+    if (!out.length && errors.length) { const err = new Error(errors[0]); err.details = errors; throw err; }
+    return out.slice(0, 300);
+  },
+  async stream(id, attempt = 0) {
+    const fid = id.slice(this.prefix.length);
+    const key = state.settings.drive.key;
+    const url = attempt % 2 === 0 && key
+      ? `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fid)}?alt=media&key=${encodeURIComponent(key)}`
+      : `https://drive.google.com/uc?export=download&id=${encodeURIComponent(fid)}`;
+    const t = this.names.get(fid) || sanitizeTrack({ id, title: 'Drive track' });
+    return { url, mime: '', bitrate: 0, meta: t };
+  },
+};
+
 const Engine = {
   health: new Map(),          // id -> { latency, failedAt, ok }
   sticky: null,               // last instance that worked this session
@@ -420,6 +491,7 @@ const Engine = {
     if (Audius.is(id)) return Audius.stream(id);
     if (Archive.is(id)) return Archive.stream(id);
     if (GitHub.is(id)) return GitHub.stream(id, attempt);
+    if (Drive.is(id)) return Drive.stream(id, attempt);
     const { result } = await this.run((inst) => Adapters[inst.type].stream(inst, id));
     const ranked = this.rank(result.candidates);
     // Like ytify: first try the direct stream host; on retries route the same URL through the
@@ -1006,7 +1078,7 @@ const Search = {
   },
   async run(q) {
     q = q.trim();
-    if (!q && state.prefs.source !== 'github') return;
+    if (!q && !['github', 'drive'].includes(state.prefs.source)) return;
     const my = ++this.seq;
     const status = $('#search-status');
     UI.showView('search');
@@ -1027,11 +1099,13 @@ const Search = {
         results = await Archive.search(q); via = ' · via Internet Archive';
       } else if (src === 'github') {
         results = await GitHub.search(q); via = ' · from your GitHub libraries';
+      } else if (src === 'drive') {
+        results = await Drive.search(q); via = ' · from your Google Drive';
       } else if (src === 'youtube') {
         results = await Engine.search(q);
         via = Engine.sticky ? ' · via ' + (Engine.all().find((i) => i.id === Engine.sticky) || {}).name : '';
       } else { // all: Audius → Internet Archive → YouTube instances
-        const tries = [...(state.settings.libraries.length ? [['GitHub', () => GitHub.search(q)]] : []), ['Audius', () => Audius.search(q)], ['Internet Archive', () => Archive.search(q)], ['YouTube', () => Engine.search(q)]];
+        const tries = [...(state.settings.drive.key && state.settings.drive.folders.length ? [['Google Drive', () => Drive.search(q)]] : []), ...(state.settings.libraries.length ? [['GitHub', () => GitHub.search(q)]] : []), ['Audius', () => Audius.search(q)], ['Internet Archive', () => Archive.search(q)], ['YouTube', () => Engine.search(q)]];
         const failures = [];
         for (const [name, fn] of tries) {
           try { const r = await fn(); results = r; if (r.length) { via = ' · via ' + name; break; } } catch (e) { failures.push(name + ': ' + (e.message || e) + (e.details ? ' [' + e.details.join('; ') + ']' : '')); }
@@ -1080,6 +1154,10 @@ const Settings = {
       </li>`;
     }).join('');
     $('#set-quality').value = state.settings.quality;
+    $('#drive-key').value = state.settings.drive.key;
+    $('#drive-list').innerHTML = state.settings.drive.folders.length
+      ? state.settings.drive.folders.map((f) => `<li class="inst" data-drive="${esc(f)}" style="grid-template-columns:1fr auto"><div class="info"><div class="name">Folder</div><div class="url">${esc(f)}</div></div><button class="ic danger" data-act="rmdrive" aria-label="Remove folder">${ico('trash')}</button></li>`).join('')
+      : '<li class="hint">No folders yet.</li>';
     $('#lib-list').innerHTML = state.settings.libraries.length
       ? state.settings.libraries.map((r) => `<li class="inst" data-lib="${esc(r)}" style="grid-template-columns:1fr auto"><div class="info"><div class="name">${esc(r)}</div></div><button class="ic danger" data-act="rmlib" aria-label="Remove library">${ico('trash')}</button></li>`).join('')
       : '<li class="hint">No libraries yet.</li>';
@@ -1284,6 +1362,20 @@ function bindEvents() {
     }
   });
   $('#inst-list').addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[data-act="use"]')) { e.preventDefault(); e.target.click(); } });
+  $('#drive-key').addEventListener('change', (e) => { state.settings.drive.key = e.target.value.trim(); Drive.cache.clear(); save.settings(); toast('Drive API key saved in this browser'); });
+  $('#drive-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const id = Drive.parseId($('#drive-input').value);
+    if (!id) { toast('Paste the folder share link', 'error'); return; }
+    if (!state.settings.drive.folders.includes(id)) state.settings.drive.folders.push(id);
+    Drive.cache.delete(id); save.settings(); $('#drive-input').value = ''; Settings.render();
+    state.prefs.source = 'drive'; save.prefs(); $('#search-source').value = 'drive';
+    toast('Folder added — close Settings and press Enter in the search box to list tracks');
+  });
+  $('#drive-list').addEventListener('click', (e) => {
+    const li = e.target.closest('[data-drive]'); if (!li || !e.target.closest('[data-act="rmdrive"]')) return;
+    state.settings.drive.folders = state.settings.drive.folders.filter((f) => f !== li.dataset.drive); Drive.cache.delete(li.dataset.drive); save.settings(); Settings.render();
+  });
   $('#lib-form').addEventListener('submit', (e) => {
     e.preventDefault();
     const repo = GitHub.parseRepo($('#lib-input').value);
@@ -1343,6 +1435,7 @@ function boot() {
   if (state.queue.index >= state.queue.items.length) state.queue.index = state.queue.items.length - 1;
   if (!Array.isArray(state.settings.discovered)) state.settings.discovered = [];
   if (!Array.isArray(state.settings.libraries)) state.settings.libraries = [];
+  if (!state.settings.drive || !Array.isArray(state.settings.drive.folders)) state.settings.drive = { key: '', folders: [] };
   if ((state.settings.v || 0) < 4) { state.prefs.source = 'audius'; save.prefs(); state.settings.v = 4; save.settings(); }
   if (!state.settings.migrated3) { state.settings.migrated3 = true; state.settings.active = DEFAULT_INSTANCES[0].id; state.settings.discovered = []; state.settings.discoveredAt = 0; save.settings(); }
   if (!Engine.all().some((i) => i.id === state.settings.active)) state.settings.active = DEFAULT_INSTANCES[0].id;
