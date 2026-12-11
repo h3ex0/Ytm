@@ -1,6 +1,8 @@
 /* Obsidian Tunes — client-side audio streaming client (Piped / Invidious).
  * Vanilla ES modules, no build step, no direct youtube.com / ytimg.com requests. */
 
+import { DRIVE_SCRIPT_URL } from './config.js';
+
 /* =====================================================================
  * 0. Helpers
  * ===================================================================== */
@@ -1462,6 +1464,13 @@ function boot() {
   if (!Engine.all().some((i) => i.id === state.settings.active)) state.settings.active = DEFAULT_INSTANCES[0].id;
   if (Date.now() - (state.settings.discoveredAt || 0) > 12 * 3600e3) discoverInstances().then(() => Settings.render()).catch(() => {});
 
+  // First visit: seed the Google Drive library from config.js and make it the default source.
+  if (DRIVE_SCRIPT_URL && !state.settings.seededDrive) {
+    state.settings.seededDrive = true;
+    if (!state.settings.drive.script) state.settings.drive.script = DRIVE_SCRIPT_URL;
+    state.prefs.source = 'drive'; save.prefs(); save.settings();
+  }
+
   Player.init();
   bindEvents();
   // One-tap setup for a private instance without ever committing its URL: open  <app-url>#add=invidious,https://host/secret
@@ -1471,6 +1480,7 @@ function boot() {
   UI.renderAll();
   UI.showView('search');
   $('#search-status').textContent = 'Search for a song, artist or paste a video link to start listening.';
+  if (state.prefs.source === 'drive' && state.settings.drive.script) Search.run('');
 
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     navigator.serviceWorker.register('./sw.js').catch((e) => console.warn('SW registration failed', e));
