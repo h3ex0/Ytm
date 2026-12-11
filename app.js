@@ -981,10 +981,11 @@ const Search = {
         via = Engine.sticky ? ' · via ' + (Engine.all().find((i) => i.id === Engine.sticky) || {}).name : '';
       } else { // all: Audius → Internet Archive → YouTube instances
         const tries = [['Audius', () => Audius.search(q)], ['Internet Archive', () => Archive.search(q)], ['YouTube', () => Engine.search(q)]];
+        const failures = [];
         for (const [name, fn] of tries) {
-          try { results = await fn(); if (results.length) { via = ' · via ' + name; break; } } catch (e) { console.warn(name + ' failed', e.details || e.message); }
+          try { const r = await fn(); results = r; if (r.length) { via = ' · via ' + name; break; } } catch (e) { failures.push(name + ': ' + (e.message || e) + (e.details ? ' [' + e.details.join('; ') + ']' : '')); }
         }
-        results = results || [];
+        if (!results) { const err = new Error('No source could be reached. Check your connection or try another source.'); err.details = failures; throw err; }
       }
       if (my !== this.seq) return;
       state.results = results;
@@ -994,6 +995,7 @@ const Search = {
       if (my !== this.seq) return;
       status.className = 'status error';
       status.textContent = e.message;
+      if (e.details && !e.details.length) e.details = null;
       if (e.details && e.details.length) {
         const d = document.createElement('details');
         const sm = document.createElement('summary'); sm.textContent = 'Show per-instance errors';

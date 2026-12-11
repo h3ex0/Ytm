@@ -1,6 +1,6 @@
 /* Obsidian Tunes service worker — caches the static UI shell only.
  * API calls and audio streams (cross-origin) are never intercepted. */
-const VERSION = 'v6';
+const VERSION = 'v7';
 const CACHE = `obsidian-tunes-${VERSION}`;
 const SHELL = [
   './', './index.html', './style.css', './app.js', './manifest.json',
@@ -35,14 +35,11 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Static assets: stale-while-revalidate.
+  // Static assets: network first (so updates always arrive), cache as offline fallback.
   event.respondWith(
-    caches.match(req).then((cached) => {
-      const network = fetch(req).then((res) => {
-        if (res && res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); }
-        return res;
-      }).catch(() => cached);
-      return cached || network;
-    })
+    fetch(req).then((res) => {
+      if (res && res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); }
+      return res;
+    }).catch(() => caches.match(req))
   );
 });
