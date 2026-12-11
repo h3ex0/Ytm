@@ -214,11 +214,13 @@
     <p class="hint">Piped: use the <em>API</em> URL (e.g. <code>pipedapi.…</code>), not the frontend. Invidious: the instance root URL. The instance must send CORS headers.</p>
 
     <h4>My Google Drive music</h4>
-    <p class="hint">Upload your mp3s to a Drive folder, set it to <b>Share → Anyone with the link → Viewer</b>, and paste the folder link here. You also need a free Drive API key: Google Cloud Console → create project → enable <i>Google Drive API</i> → Credentials → Create API key (restrict it to the Drive API and to your site's address). The key is stored only in this browser, never in the code.</p>
-    <input id="drive-key" type="password" placeholder="Drive API key" autocomplete="off" aria-label="Google Drive API key">
+    <p class="hint"><b>Easiest (no API key):</b> deploy the small Google Apps Script from the README as a web app and paste its <code>…/exec</code> URL here. Your Drive folder stays private to the script; the script makes the music files viewable by link so they can play.</p>
+    <input id="drive-script" type="url" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off" aria-label="Apps Script web app URL">
+    <p class="hint"><b>Alternative:</b> a Drive API key plus a folder shared as "Anyone with the link". The key is stored only in this browser.</p>
+    <input id="drive-key" type="password" placeholder="Drive API key (optional)" autocomplete="off" aria-label="Google Drive API key">
     <ul id="drive-list" class="inst-list"></ul>
     <form id="drive-form" class="inst-form" autocomplete="off">
-      <input id="drive-input" type="text" placeholder="https://drive.google.com/drive/folders/…" required aria-label="Drive folder link">
+      <input id="drive-input" type="text" placeholder="https://drive.google.com/drive/folders/…" aria-label="Drive folder link">
       <button class="btn primary sm" type="submit">Add folder</button>
     </form>
 

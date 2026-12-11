@@ -36,7 +36,7 @@ const Store = {
 };
 
 const state = {
-  settings: Object.assign({ active: 'piped-kavin', custom: [], discovered: [], discoveredAt: 0, libraries: [], drive: { key: '', folders: [] }, quality: 'best' }, Store.get('settings', {})),
+  settings: Object.assign({ active: 'piped-kavin', custom: [], discovered: [], discoveredAt: 0, libraries: [], drive: { key: '', folders: [], script: '' }, quality: 'best' }, Store.get('settings', {})),
   favorites: Store.get('favorites', []),
   playlists: Store.get('playlists', []),
   queue: Store.get('queue', { items: [], index: -1 }),
@@ -353,6 +353,7 @@ const Drive = {
   prefix: 'gd_',
   cache: new Map(),   // folderId -> tracks
   names: new Map(),   // fileId -> track
+  scriptCache: null,
   EXT: /\.(mp3|m4a|aac|ogg|oga|opus|flac|wav)$/i,
   is: (id) => String(id).startsWith('gd_'),
   parseId(input) {
@@ -397,8 +398,17 @@ const Drive = {
   },
   async search(q) {
     const cfg = state.settings.drive;
-    if (!cfg.key || !cfg.folders.length) throw new Error('Set up Google Drive in Settings: API key + a shared folder link.');
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+    if (cfg.script) {
+      if (!this.scriptCache) {
+        let d;
+        try { d = await fetchJson(cfg.script, 20000); } catch (e) { throw new Error('Apps Script: ' + e.message + ' (check the web-app URL and that access is set to "Anyone")'); }
+        if (!Array.isArray(d)) throw new Error('Apps Script: ' + ((d && d.error) || 'unexpected response'));
+        this.scriptCache = d.map((f) => { const t = sanitizeTrack({ id: this.prefix + f.id, title: String(f.name).replace(this.EXT, '').replace(/^\d{1,3}[\s._-]+/, '').replace(/_/g, ' ').trim() || f.name, artist: f.artist || '', duration: 0 }); this.names.set(f.id, t); return t; });
+      }
+      return this.scriptCache.filter((t) => words.every((w) => (t.title + ' ' + t.artist).toLowerCase().includes(w))).slice(0, 500);
+    }
+    if (!cfg.key || !cfg.folders.length) throw new Error('Set up Google Drive in Settings: an Apps Script URL, or an API key + a shared folder link.');
     const out = [], errors = [];
     for (const id of cfg.folders) {
       try { (await this.folder(id)).forEach((t) => { if (words.every((w) => (t.title + ' ' + t.artist).toLowerCase().includes(w))) out.push(t); }); }
@@ -410,9 +420,12 @@ const Drive = {
   async stream(id, attempt = 0) {
     const fid = id.slice(this.prefix.length);
     const key = state.settings.drive.key;
-    const url = attempt % 2 === 0 && key
-      ? `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fid)}?alt=media&key=${encodeURIComponent(key)}`
-      : `https://drive.google.com/uc?export=download&id=${encodeURIComponent(fid)}`;
+    const e = encodeURIComponent(fid);
+    const url = state.settings.drive.script
+      ? (attempt % 2 === 0 ? `https://drive.usercontent.google.com/download?id=${e}&export=download&confirm=t` : `https://drive.google.com/uc?export=download&id=${e}`)
+      : attempt % 2 === 0 && key
+        ? `https://www.googleapis.com/drive/v3/files/${e}?alt=media&key=${encodeURIComponent(key)}`
+        : `https://drive.google.com/uc?export=download&id=${e}`;
     const t = this.names.get(fid) || sanitizeTrack({ id, title: 'Drive track' });
     return { url, mime: '', bitrate: 0, meta: t };
   },
@@ -1105,7 +1118,7 @@ const Search = {
         results = await Engine.search(q);
         via = Engine.sticky ? ' · via ' + (Engine.all().find((i) => i.id === Engine.sticky) || {}).name : '';
       } else { // all: Audius → Internet Archive → YouTube instances
-        const tries = [...(state.settings.drive.key && state.settings.drive.folders.length ? [['Google Drive', () => Drive.search(q)]] : []), ...(state.settings.libraries.length ? [['GitHub', () => GitHub.search(q)]] : []), ['Audius', () => Audius.search(q)], ['Internet Archive', () => Archive.search(q)], ['YouTube', () => Engine.search(q)]];
+        const tries = [...((state.settings.drive.script || (state.settings.drive.key && state.settings.drive.folders.length)) ? [['Google Drive', () => Drive.search(q)]] : []), ...(state.settings.libraries.length ? [['GitHub', () => GitHub.search(q)]] : []), ['Audius', () => Audius.search(q)], ['Internet Archive', () => Archive.search(q)], ['YouTube', () => Engine.search(q)]];
         const failures = [];
         for (const [name, fn] of tries) {
           try { const r = await fn(); results = r; if (r.length) { via = ' · via ' + name; break; } } catch (e) { failures.push(name + ': ' + (e.message || e) + (e.details ? ' [' + e.details.join('; ') + ']' : '')); }
@@ -1155,6 +1168,7 @@ const Settings = {
     }).join('');
     $('#set-quality').value = state.settings.quality;
     $('#drive-key').value = state.settings.drive.key;
+    $('#drive-script').value = state.settings.drive.script || '';
     $('#drive-list').innerHTML = state.settings.drive.folders.length
       ? state.settings.drive.folders.map((f) => `<li class="inst" data-drive="${esc(f)}" style="grid-template-columns:1fr auto"><div class="info"><div class="name">Folder</div><div class="url">${esc(f)}</div></div><button class="ic danger" data-act="rmdrive" aria-label="Remove folder">${ico('trash')}</button></li>`).join('')
       : '<li class="hint">No folders yet.</li>';
@@ -1362,7 +1376,14 @@ function bindEvents() {
     }
   });
   $('#inst-list').addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[data-act="use"]')) { e.preventDefault(); e.target.click(); } });
-  $('#drive-key').addEventListener('change', (e) => { state.settings.drive.key = e.target.value.trim(); Drive.cache.clear(); save.settings(); toast('Drive API key saved in this browser'); });
+  $('#drive-script').addEventListener('change', (e) => {
+    const v = e.target.value.trim();
+    if (v && !/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec/.test(v)) { toast('That should be the web-app URL ending in /exec', 'error'); return; }
+    state.settings.drive.script = v; Drive.scriptCache = null; save.settings();
+    if (v) { state.prefs.source = 'drive'; save.prefs(); $('#search-source').value = 'drive'; }
+    toast(v ? 'Apps Script connected — close Settings and press Enter in the search box' : 'Apps Script removed');
+  });
+  $('#drive-key').addEventListener('change', (e) => { state.settings.drive.key = e.target.value.trim(); Drive.cache.clear(); Drive.scriptCache = null; save.settings(); toast('Drive API key saved in this browser'); });
   $('#drive-form').addEventListener('submit', (e) => {
     e.preventDefault();
     const id = Drive.parseId($('#drive-input').value);
@@ -1435,7 +1456,7 @@ function boot() {
   if (state.queue.index >= state.queue.items.length) state.queue.index = state.queue.items.length - 1;
   if (!Array.isArray(state.settings.discovered)) state.settings.discovered = [];
   if (!Array.isArray(state.settings.libraries)) state.settings.libraries = [];
-  if (!state.settings.drive || !Array.isArray(state.settings.drive.folders)) state.settings.drive = { key: '', folders: [] };
+  if (!state.settings.drive || !Array.isArray(state.settings.drive.folders)) state.settings.drive = { key: '', folders: [], script: '' };
   if ((state.settings.v || 0) < 4) { state.prefs.source = 'audius'; save.prefs(); state.settings.v = 4; save.settings(); }
   if (!state.settings.migrated3) { state.settings.migrated3 = true; state.settings.active = DEFAULT_INSTANCES[0].id; state.settings.discovered = []; state.settings.discoveredAt = 0; save.settings(); }
   if (!Engine.all().some((i) => i.id === state.settings.active)) state.settings.active = DEFAULT_INSTANCES[0].id;

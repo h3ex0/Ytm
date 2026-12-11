@@ -41,3 +41,8 @@ Public Piped/Invidious instances are volunteer-run; they go offline, rate-limit,
 
 ## If instances are blocked on your network
 The app ships with 20 built-in instances on many different domains and, on startup (and via **Settings → Update list from GitHub**), re-downloads the current public instance lists from `raw.githubusercontent.com` (TeamPiped and iv-org docs), so it keeps working when GitHub is reachable but specific instance domains are not. The extraction itself still needs a Piped/Invidious server somewhere: GitHub Pages cannot do it. If every public instance is blocked for you, self-host Piped (e.g. on a free VPS/Docker) and add its API URL in Settings.
+
+## Google Drive music via Apps Script (no API key)
+1. Go to https://script.google.com → New project → paste `drive-script/Code.gs`. Set `FOLDER_ID` (the part after `/folders/` in your Drive folder URL). Optional: set `TOKEN` and add `?token=…` to the URL you paste in the app.
+2. **Deploy → New deployment → Web app**; Execute as **Me**; Who has access **Anyone**. Authorize when asked.
+3. Copy the `…/exec` URL, paste it in the app under Settings → My Google Drive music. Keep real values out of the repo.
