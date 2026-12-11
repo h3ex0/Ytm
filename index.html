@@ -74,6 +74,14 @@
     <section id="view-search" class="view active">
       <div class="view-head">
         <h2 id="search-title">Discover</h2>
+        <label class="srcsel">Source
+          <select id="search-source" aria-label="Search source">
+            <option value="audius">Audius (no YouTube)</option>
+            <option value="archive">Internet Archive (no YouTube)</option>
+            <option value="all">All sources</option>
+            <option value="youtube">YouTube (Piped/Invidious)</option>
+          </select>
+        </label>
         <button id="btn-play-all-results" class="btn ghost sm" hidden><svg class="i"><use href="#i-play"/></svg> Play all</button>
       </div>
       <div id="search-status" class="status"></div>

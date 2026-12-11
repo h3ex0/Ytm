@@ -40,7 +40,7 @@ const state = {
   favorites: Store.get('favorites', []),
   playlists: Store.get('playlists', []),
   queue: Store.get('queue', { items: [], index: -1 }),
-  prefs: Object.assign({ volume: 1, muted: false, loop: 'off', shuffle: false }, Store.get('prefs', {})),
+  prefs: Object.assign({ volume: 1, muted: false, loop: 'off', shuffle: false, source: 'audius' }, Store.get('prefs', {})),
   results: [],
   view: 'search',
   openPlaylist: null,
@@ -232,6 +232,73 @@ const Adapters = {
   },
 };
 
+/* =====================================================================
+ * 3b. Audius — independent, CORS-enabled catalogue with full-length direct MP3 streams.
+ * No YouTube involved, so it keeps working when every Piped/Invidious instance is down.
+ * ===================================================================== */
+const Audius = {
+  APP: 'ObsidianTunes',
+  hosts: ['https://api.audius.co'],
+  discovered: false,
+  prefix: 'au_',
+  is: (id) => String(id).startsWith('au_'),
+  async discover() {
+    if (this.discovered) return;
+    this.discovered = true;
+    try { const d = await fetchJson('https://api.audius.co', 6000); if (Array.isArray(d.data)) this.hosts.push(...d.data.filter((h) => /^https:\/\//.test(h) && !this.hosts.includes(h))); } catch { /* optional */ }
+  },
+  async api(path) {
+    const errors = [];
+    for (const host of this.hosts.slice(0, 5)) {
+      try { return await fetchJson(`${host}${path}${path.includes('?') ? '&' : '?'}app_name=${this.APP}`, 8000); }
+      catch (e) { errors.push(`${host}: ${e.message}`); if (!this.discovered) await this.discover(); }
+    }
+    const err = new Error('Audius unreachable'); err.details = errors; throw err;
+  },
+  map(t, host) {
+    const art = t.artwork || {};
+    return sanitizeTrack({ id: this.prefix + t.id, title: t.title, artist: t.user && t.user.name, duration: t.duration, thumb: art['480x480'] || art['150x150'] || art['1000x1000'] || '' });
+  },
+  async search(q) {
+    const d = await this.api(`/v1/tracks/search?query=${encodeURIComponent(q)}&limit=25`);
+    return (d.data || []).filter((t) => t.is_streamable !== false).map((t) => this.map(t));
+  },
+  async stream(id) {
+    const raw = id.slice(this.prefix.length);
+    const url = `${this.hosts[0]}/v1/tracks/${encodeURIComponent(raw)}/stream?app_name=${this.APP}`;
+    let meta = sanitizeTrack({ id, title: 'Audius track' });
+    try { const d = await this.api(`/v1/tracks/${encodeURIComponent(raw)}`); if (d.data) meta = this.map(d.data); } catch { /* metadata optional */ }
+    return { url, mime: 'audio/mpeg', bitrate: 320000, meta };
+  },
+};
+
+/* Internet Archive audio (public domain / free-licensed music, live concerts). CORS-enabled. */
+const Archive = {
+  prefix: 'ia_',
+  is: (id) => String(id).startsWith('ia_'),
+  async search(q) {
+    const query = `(${q.replace(/[()"\\]/g, ' ')}) AND mediatype:(audio)`;
+    const d = await fetchJson(`https://archive.org/advancedsearch.php?q=${encodeURIComponent(query)}&fl%5B%5D=identifier&fl%5B%5D=title&fl%5B%5D=creator&rows=25&sort%5B%5D=downloads+desc&output=json`, 9000);
+    return ((d.response && d.response.docs) || []).map((x) => sanitizeTrack({
+      id: this.prefix + x.identifier, title: Array.isArray(x.title) ? x.title[0] : x.title,
+      artist: Array.isArray(x.creator) ? x.creator.join(', ') : x.creator, duration: 0,
+      thumb: `https://archive.org/services/img/${encodeURIComponent(x.identifier)}`,
+    }));
+  },
+  async stream(id) {
+    const ident = id.slice(this.prefix.length);
+    const d = await fetchJson(`https://archive.org/metadata/${encodeURIComponent(ident)}`, 9000);
+    const files = (d.files || []).filter((f) => /\.(mp3|m4a|ogg|opus|flac|wav)$/i.test(f.name) && f.source !== 'metadata');
+    if (!files.length) throw new Error('no playable audio in this item');
+    const rank = (f) => (/\.mp3$/i.test(f.name) ? 0 : /\.(m4a|ogg|opus)$/i.test(f.name) ? 1 : 2);
+    files.sort((a, b) => rank(a) - rank(b) || (Number(b.size) || 0) - (Number(a.size) || 0));
+    const f = files[0];
+    const mime = /\.mp3$/i.test(f.name) ? 'audio/mpeg' : /\.m4a$/i.test(f.name) ? 'audio/mp4' : /\.(ogg|opus)$/i.test(f.name) ? 'audio/ogg' : /\.flac$/i.test(f.name) ? 'audio/flac' : 'audio/wav';
+    const meta = sanitizeTrack({ id, title: (d.metadata && (Array.isArray(d.metadata.title) ? d.metadata.title[0] : d.metadata.title)) || ident, artist: d.metadata && d.metadata.creator, duration: Number(f.length) || 0, thumb: `https://archive.org/services/img/${encodeURIComponent(ident)}` });
+    return { url: `https://archive.org/download/${encodeURIComponent(ident)}/${encodeURIComponent(f.name)}`, mime, bitrate: 0, meta };
+  },
+};
+
 const Engine = {
   health: new Map(),          // id -> { latency, failedAt, ok }
   sticky: null,               // last instance that worked this session
@@ -302,6 +369,8 @@ const Engine = {
 
   /** Fetch a fresh direct audio URL. `attempt` rotates through ranked formats on repeated failures. */
   async stream(id, attempt = 0) {
+    if (Audius.is(id)) return Audius.stream(id);
+    if (Archive.is(id)) return Archive.stream(id);
     const { result } = await this.run((inst) => Adapters[inst.type].stream(inst, id));
     const ranked = this.rank(result.candidates);
     // Like ytify: first try the direct stream host; on retries route the same URL through the
@@ -898,16 +967,28 @@ const Search = {
     state.results = []; UI.renderResults();
     try {
       const vid = this.parseVideoId(q);
-      let results;
+      let results, via = '';
+      const src = state.prefs.source;
       if (vid) {
         const info = await Engine.stream(vid);
         results = [info.meta];
-      } else {
+      } else if (src === 'audius') {
+        results = await Audius.search(q); via = ' · via Audius';
+      } else if (src === 'archive') {
+        results = await Archive.search(q); via = ' · via Internet Archive';
+      } else if (src === 'youtube') {
         results = await Engine.search(q);
+        via = Engine.sticky ? ' · via ' + (Engine.all().find((i) => i.id === Engine.sticky) || {}).name : '';
+      } else { // all: Audius → Internet Archive → YouTube instances
+        const tries = [['Audius', () => Audius.search(q)], ['Internet Archive', () => Archive.search(q)], ['YouTube', () => Engine.search(q)]];
+        for (const [name, fn] of tries) {
+          try { results = await fn(); if (results.length) { via = ' · via ' + name; break; } } catch (e) { console.warn(name + ' failed', e.details || e.message); }
+        }
+        results = results || [];
       }
       if (my !== this.seq) return;
       state.results = results;
-      status.textContent = results.length ? `${results.length} result${results.length === 1 ? '' : 's'}${Engine.sticky ? ' · via ' + (Engine.all().find((i) => i.id === Engine.sticky) || {}).name : ''}` : 'No results found.';
+      status.textContent = results.length ? `${results.length} result${results.length === 1 ? '' : 's'}${via}` : 'No results found.';
       UI.renderResults();
     } catch (e) {
       if (my !== this.seq) return;
@@ -1007,6 +1088,8 @@ function bindEvents() {
   $$('.tab').forEach((t) => t.addEventListener('click', () => UI.showView(t.dataset.view)));
 
   // Search form
+  const srcSel = $('#search-source'); srcSel.value = state.prefs.source;
+  srcSel.addEventListener('change', () => { state.prefs.source = srcSel.value; save.prefs(); const q = $('#search-input').value.trim(); if (q) Search.run(q); });
   $('#search-form').addEventListener('submit', (e) => { e.preventDefault(); const v = $('#search-input').value; $('#search-input').blur(); Search.run(v); });
   $('#btn-play-all-results').addEventListener('click', () => { if (state.results.length) { Queue.replace(state.results, 0); Player.playIndex(0); } });
 
@@ -1190,7 +1273,8 @@ function boot() {
   if (!state.queue || !Array.isArray(state.queue.items)) state.queue = { items: [], index: -1 };
   if (state.queue.index >= state.queue.items.length) state.queue.index = state.queue.items.length - 1;
   if (!Array.isArray(state.settings.discovered)) state.settings.discovered = [];
-  if ((state.settings.v || 0) < 3) { state.settings.v = 3; state.settings.active = DEFAULT_INSTANCES[0].id; state.settings.discovered = []; state.settings.discoveredAt = 0; save.settings(); }
+  if ((state.settings.v || 0) < 4) { state.prefs.source = 'audius'; save.prefs(); state.settings.v = 4; save.settings(); }
+  if (!state.settings.migrated3) { state.settings.migrated3 = true; state.settings.active = DEFAULT_INSTANCES[0].id; state.settings.discovered = []; state.settings.discoveredAt = 0; save.settings(); }
   if (!Engine.all().some((i) => i.id === state.settings.active)) state.settings.active = DEFAULT_INSTANCES[0].id;
   if (Date.now() - (state.settings.discoveredAt || 0) > 12 * 3600e3) discoverInstances().then(() => Settings.render()).catch(() => {});
 

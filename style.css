@@ -325,3 +325,5 @@ dialog.modal::backdrop { background: rgba(0,0,0,.65); backdrop-filter: blur(2px)
 
 .errlog { white-space: pre-wrap; word-break: break-all; font-size: 12px; color: var(--muted); background: var(--surface); padding: 10px; border-radius: 8px; margin: 6px 0 0; }
 .status summary { cursor: pointer; margin-top: 6px; color: var(--text); }
+.srcsel { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); margin-right: auto; margin-left: 8px; }
+.srcsel select { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px; font-size: 13px; }
