@@ -216,6 +216,8 @@
     <h4>My Google Drive music</h4>
     <p class="hint"><b>Easiest (no API key):</b> deploy the small Google Apps Script from the README as a web app and paste its <code>…/exec</code> URL here. Your Drive folder stays private to the script; the script makes the music files viewable by link so they can play.</p>
     <input id="drive-script" type="url" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off" aria-label="Apps Script web app URL">
+    <div class="row-actions"><button id="btn-drive-test" class="btn primary sm" type="button">Test Google Drive</button></div>
+    <pre id="drive-diag" class="errlog" hidden></pre>
     <p class="hint"><b>Alternative:</b> a Drive API key plus a folder shared as "Anyone with the link". The key is stored only in this browser.</p>
     <input id="drive-key" type="password" placeholder="Drive API key (optional)" autocomplete="off" aria-label="Google Drive API key">
     <ul id="drive-list" class="inst-list"></ul>
@@ -246,6 +248,7 @@
       <button class="btn ghost sm" data-act="import"><svg class="i"><use href="#i-upload"/></svg> Import backup</button>
       <button id="btn-clear-cache" class="btn ghost sm danger">Reset app data</button>
     </div>
+    <p class="hint" id="app-version"></p>
   </div>
 </dialog>
 

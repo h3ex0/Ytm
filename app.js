@@ -3,6 +3,8 @@
 
 import { DRIVE_SCRIPT_URL } from './config.js';
 
+const APP_VERSION = 'v13';
+
 /* =====================================================================
  * 0. Helpers
  * ===================================================================== */
@@ -420,6 +422,7 @@ const Drive = {
     return out.slice(0, 300);
   },
   blobs: new Map(),   // fileId -> blob URL (small LRU)
+  lastError: '',
   async viaScript(fid) {
     if (this.blobs.has(fid)) return this.blobs.get(fid);
     const base = state.settings.drive.script;
@@ -443,7 +446,7 @@ const Drive = {
     if (state.settings.drive.script) {
       // 0: bytes through the Apps Script (most reliable). 1+: direct Drive links.
       if (attempt === 0) {
-        try { url = await this.viaScript(fid); } catch (err) { console.warn('Drive via script failed:', err.message); attempt = 1; }
+        try { url = await this.viaScript(fid); this.lastError = ''; } catch (err) { this.lastError = 'Drive script: ' + err.message; toast(this.lastError, 'error', 6000); attempt = 1; }
       }
       if (!url) url = (attempt % 2 === 1) ? `https://drive.usercontent.google.com/download?id=${e}&export=download&confirm=t` : `https://drive.google.com/uc?export=download&id=${e}`;
     } else {
@@ -851,7 +854,7 @@ const Player = {
     if (!track || this.recovering || !this.audio.getAttribute('src')) return;
     if (this.refreshes >= 4) {
       this.setBusy(false); this.userPaused = true; this.sync();
-      toast('Playback failed repeatedly. Try another instance in Settings.', 'error', 5000);
+      toast(Drive.is(track.id) ? `Can't play this Drive track. ${Drive.lastError || 'Google returned something that is not audio.'} Use Settings → Test Google Drive.` : 'Playback failed repeatedly. Try another instance in Settings.', 'error', 8000);
       return;
     }
     this.recovering = true;
@@ -1413,6 +1416,7 @@ function bindEvents() {
     if (v) { state.prefs.source = 'drive'; save.prefs(); $('#search-source').value = 'drive'; }
     toast(v ? 'Apps Script connected — close Settings and press Enter in the search box' : 'Apps Script removed');
   });
+  $('#btn-drive-test').addEventListener('click', async (e) => { e.target.disabled = true; try { await testDrive(); } finally { e.target.disabled = false; } });
   $('#drive-key').addEventListener('change', (e) => { state.settings.drive.key = e.target.value.trim(); Drive.cache.clear(); Drive.scriptCache = null; save.settings(); toast('Drive API key saved in this browser'); });
   $('#drive-form').addEventListener('submit', (e) => {
     e.preventDefault();
@@ -1466,6 +1470,44 @@ function bindEvents() {
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && $('#queue').classList.contains('open') && !document.querySelector('dialog[open]')) UI.setQueueOpen(false); });
 }
 
+
+/* Google Drive diagnostics (Settings → Test Google Drive) */
+async function testDrive() {
+  const out = $('#drive-diag');
+  const lines = [`App version: ${APP_VERSION}`];
+  const show = () => { out.hidden = false; out.textContent = lines.join('\n'); };
+  const cfg = state.settings.drive;
+  if (!cfg.script) { lines.push('No Apps Script URL set.'); show(); return; }
+  lines.push('Script URL: ' + cfg.script.replace(/\/s\/(.{6}).*?\/exec/, '/s/$1…/exec'));
+  lines.push('1) Listing files…'); show();
+  let list;
+  try {
+    const t0 = performance.now();
+    list = await fetchJson(cfg.script, 30000);
+    if (!Array.isArray(list)) { lines.push('   ✗ Script answered but not with a list: ' + JSON.stringify(list).slice(0, 200)); show(); return; }
+    lines.push(`   ✓ ${list.length} audio file(s) in ${Math.round(performance.now() - t0)} ms` + (list[0] ? ` — first: ${list[0].name}` : '')); show();
+  } catch (e) {
+    lines.push('   ✗ ' + e.message + '  → check the URL ends in /exec and access is "Anyone"'); show(); return;
+  }
+  if (!list.length) { lines.push('   No audio files found: check FOLDER_ID and that files are mp3/m4a/ogg/flac/wav.'); show(); return; }
+  lines.push('2) Downloading first file through the script…'); show();
+  try {
+    const t0 = performance.now();
+    const base = cfg.script;
+    const d = await fetchJson(`${base}${base.includes('?') ? '&' : '?'}id=${encodeURIComponent(list[0].id)}`, 120000);
+    if (Array.isArray(d)) { lines.push('   ✗ Script returned the file list instead of the file → paste the new Code.gs and deploy a NEW VERSION (Deploy → Manage deployments → Edit → New version).'); show(); return; }
+    if (!d.data) { lines.push('   ✗ Script error: ' + (d.error || 'no data')); show(); return; }
+    const size = Math.round(d.data.length * 0.75 / 1024);
+    lines.push(`   ✓ ${size} KB, type ${d.mime} in ${Math.round(performance.now() - t0)} ms`);
+    const can = document.createElement('audio').canPlayType(d.mime || 'audio/mpeg');
+    lines.push('3) Browser can play this type: ' + (can ? 'yes (' + can + ')' : 'NO — convert the file to mp3'));
+    lines.push('All good — choose Source "My Google Drive" and tap a track.');
+  } catch (e) {
+    lines.push('   ✗ ' + e.message + (e.message === 'timed out' ? ' (file too big/slow — try a smaller mp3)' : ''));
+  }
+  show();
+}
+
 /* Keep fixed elements (queue drawer / toasts) aligned above the player whatever its height. */
 function trackPlayerHeight() {
   const p = $('#player');
@@ -1501,6 +1543,7 @@ function boot() {
 
   Player.init();
   bindEvents();
+  $('#app-version').textContent = 'App version ' + APP_VERSION;
   // One-tap setup for a private instance without ever committing its URL: open  <app-url>#add=invidious,https://host/secret
   const m = /^#add=(piped|invidious),(https?:\/\/.+)$/.exec(decodeURIComponent(location.hash));
   if (m) { history.replaceState(null, '', location.pathname + location.search); Settings.add(m[1], m[2]); }
